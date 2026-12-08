@@ -25,6 +25,8 @@ Player *player_create(const char *name)
     player->stamina = STARTING_STAMINA;
     player->max_stamina = STARTING_STAMINA;
     player->gold = STARTING_GOLD;
+    player->attack = STARTING_ATTACK;
+    player->defense = STARTING_DEFENSE;
     player->inventory[START_SLOT_TREE_FIRST] = ITEM_TREE;
     player->inventory[START_SLOT_STONE] = ITEM_STONE;
     player->inventory[START_SLOT_SEEDS] = ITEM_SEEDS;
@@ -72,6 +74,22 @@ void player_add_gold(Player *player, long long amount)
 
     total = (long long)player->gold + amount;
     player->gold = total > INT_MAX ? INT_MAX : (int)total;
+}
+
+bool player_add_item(Player *player, int item_id)
+{
+    int slot;
+
+    if (player == NULL || item_id <= ITEM_EMPTY || item_id > ITEM_ID_MAX) {
+        return false;
+    }
+    for (slot = SLOT_FIRST; slot <= SLOT_LAST; ++slot) {
+        if (player->inventory[slot] == ITEM_EMPTY) {
+            player->inventory[slot] = item_id;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool player_set_item(Player *player, int slot, int item_id)
