@@ -1,6 +1,7 @@
 #ifndef FARMER_GAME_H
 #define FARMER_GAME_H
 
+#include "entity.h"
 #include "map.h"
 #include "player.h"
 #include "weather.h"
@@ -10,9 +11,12 @@
 typedef struct GameState {
     Player *player;
     Map *map;
+    EntitySystem entities;
     Weather weather;
     int day;
     int hour;
+    size_t expedition_resources;
+    size_t expedition_monsters;
     char item_names[MAX_ITEMS][MAX_NAME_LEN];
 } GameState;
 
