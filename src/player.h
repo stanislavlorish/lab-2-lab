@@ -13,6 +13,8 @@ typedef struct Player {
     int stamina;
     int max_stamina;
     int gold;
+    int attack;
+    int defense;
     int x;
     int y;
     int inventory[MAX_ITEMS];
@@ -22,6 +24,7 @@ Player *player_create(const char *name);
 void player_destroy(Player **player_pointer);
 bool player_spend_stamina(Player *player, int amount);
 void player_add_gold(Player *player, long long amount);
+bool player_add_item(Player *player, int item_id);
 
 bool player_set_item(Player *player, int slot, int item_id);
 bool player_clear_slot(Player *player, int slot);
