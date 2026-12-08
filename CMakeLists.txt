@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(farmer_lab5 C)
+project(farmer_lab6 C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -9,6 +9,7 @@ add_executable(farmer
     src/main.c
     src/game.c
     src/player.c
+    src/entity.c
     src/map.c
     src/weather.c
     src/utils.c
