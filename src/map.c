@@ -1,5 +1,6 @@
 #include "map.h"
 #include "constants.h"
+#include "entity.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,18 +78,11 @@ static void carve_down_path(Map *map, int start_x, int start_y)
 
 static bool generate_cells(Map *map, int *spawn_x_out, int *spawn_y_out)
 {
-    const char obstacle_tiles[OBSTACLE_TYPE_COUNT] = {
-        TILE_TREE,
-        TILE_ROCK
-    };
     int row;
     int column;
-    int obstacle_percent;
     int start_x;
     int start_y;
 
-    obstacle_percent = random_between(MAP_OBSTACLE_PERCENT_MIN,
-                                      MAP_OBSTACLE_PERCENT_MAX);
     for (row = MAP_INDEX_MIN; row < map->height; ++row) {
         for (column = MAP_INDEX_MIN; column < map->width; ++column) {
             bool boundary = row < MAP_BOUNDARY_THICKNESS ||
@@ -98,13 +92,8 @@ static bool generate_cells(Map *map, int *spawn_x_out, int *spawn_y_out)
 
             if (boundary) {
                 map->cells[row][column] = TILE_WALL;
-            } else if (random_between(RANDOM_INCLUSIVE_OFFSET, RANDOM_CHANCE_MAX) <=
-                       obstacle_percent) {
-                int obstacle_index = random_between(MAP_INDEX_MIN,
-                                                    OBSTACLE_TYPE_COUNT - RANDOM_INCLUSIVE_OFFSET);
-                map->cells[row][column] = obstacle_tiles[obstacle_index];
-            } else if (random_between(RANDOM_INCLUSIVE_OFFSET, RANDOM_CHANCE_MAX) <=
-                       ICE_CHANCE_PERCENT) {
+            } else if (random_between(RANDOM_INCLUSIVE_OFFSET,
+                                      RANDOM_CHANCE_MAX) <= ICE_CHANCE_PERCENT) {
                 map->cells[row][column] = TILE_ICE;
             } else {
                 map->cells[row][column] = TILE_FLOOR;
@@ -200,7 +189,9 @@ static bool move_one_tile(Player *player, const Weather *weather,
 }
 
 static MapMoveResult move_in_direction(Map *map, Player *player,
-                                       const Weather *weather, Direction direction)
+                                       const Weather *weather,
+                                       const struct EntitySystem *entities,
+                                       Direction direction)
 {
     int delta_x;
     int delta_y;
@@ -213,7 +204,8 @@ static MapMoveResult move_in_direction(Map *map, Player *player,
     next_x = player->x + delta_x;
     next_y = player->y + delta_y;
     if (!map_contains(map, next_x, next_y) ||
-        !tile_is_walkable(map->cells[next_y][next_x])) {
+        !tile_is_walkable(map->cells[next_y][next_x]) ||
+        entity_system_has_entity_at(entities, next_x, next_y)) {
         return MAP_MOVE_BLOCKED;
     }
 
@@ -228,8 +220,9 @@ static MapMoveResult move_in_direction(Map *map, Player *player,
         next_x = player->x + delta_x;
         next_y = player->y + delta_y;
         if (!map_contains(map, next_x, next_y) ||
-            !tile_is_walkable(map->cells[next_y][next_x])) {
-            puts("Скольжение остановилось у стены или препятствия.");
+            !tile_is_walkable(map->cells[next_y][next_x]) ||
+            entity_system_has_entity_at(entities, next_x, next_y)) {
+            puts("Скольжение остановилось у стены, препятствия или объекта.");
             break;
         }
         if (!move_one_tile(player, weather, delta_x, delta_y)) {
@@ -266,7 +259,7 @@ static Direction random_direction(void)
 }
 
 MapMoveResult map_move(Map *map, Player *player, const Weather *weather,
-                       Direction direction)
+                       const struct EntitySystem *entities, Direction direction)
 {
     MapMoveResult result;
     bool moved;
@@ -275,7 +268,7 @@ MapMoveResult map_move(Map *map, Player *player, const Weather *weather,
         !map_contains(map, player->x, player->y)) {
         return MAP_MOVE_INVALID;
     }
-    result = move_in_direction(map, player, weather, direction);
+    result = move_in_direction(map, player, weather, entities, direction);
     if (result == MAP_MOVE_EXHAUSTED || result == MAP_MOVE_INVALID) {
         return result;
     }
@@ -294,7 +287,7 @@ MapMoveResult map_move(Map *map, Player *player, const Weather *weather,
         MapMoveResult gust_result;
 
         puts("Порыв ураганного ветра пытается сдвинуть фермера!");
-        gust_result = move_in_direction(map, player, weather, gust_direction);
+        gust_result = move_in_direction(map, player, weather, entities, gust_direction);
         if (gust_result == MAP_MOVE_EXHAUSTED) {
             return gust_result;
         }
@@ -310,7 +303,7 @@ MapMoveResult map_move(Map *map, Player *player, const Weather *weather,
     }
 
     if (!moved) {
-        puts("Путь преграждает стена или препятствие.");
+        puts("Путь преграждает стена, препятствие или объект.");
         return MAP_MOVE_BLOCKED;
     }
     return MAP_MOVE_SUCCESS;
@@ -334,7 +327,8 @@ static void print_map_border(int width)
 }
 
 void map_render(const Map *map, const Player *player, const Weather *weather,
-                int day, int hour)
+                const struct EntitySystem *entities, int day, int hour,
+                const char *last_event)
 {
     int row;
     int column;
@@ -346,14 +340,19 @@ void map_render(const Map *map, const Player *player, const Weather *weather,
 
     printf("\n========== ПОДЗЕМЕЛЬЕ | ЭТАЖ %d | %s ==========\n",
            map->floor, weather_name(weather->type));
-    printf("HP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
+    printf("HP: %d/%d | Выносливость: %d/%d | Урон: %d | Защита: %d | Золото: %d | Время: %02d:00\n",
            player->hp, player->max_hp, player->stamina, player->max_stamina,
-           player->gold, map->floor, hour);
-    printf("Игровой день: %d | Температура: %d C | Ветер: %d%%\n",
+           player->attack, player->defense, player->gold, hour);
+    printf("День: %d | Температура: %d C | Ветер: %d%%\n",
            day, weather->temperature_c, weather->wind_strength);
-    printf("Размер карты: ширина %d x высота %d | Позиция: столбец %d, строка %d\n",
+    printf("Ресурсы добыты: %zu/%zu | Гнев природы: %u | Побеждено существ: %zu\n",
+           entities != NULL ? entities->resources_harvested : 0U,
+           entities != NULL ? entities->resource_total : 0U,
+           entities != NULL ? entities->nature_anger : 0U,
+           entities != NULL ? entities->monsters_killed : 0U);
+    printf("Размер карты: %d x %d | Позиция: столбец %d, строка %d\n",
            map->width, map->height, player->x + STEP_UNIT, player->y + STEP_UNIT);
-    puts("Управление: W — вверх, A — влево, S — вниз, D — вправо; Q — выход только на U.");
+    puts("W/A/S/D — движение или взаимодействие; Q — выход только на U.");
 
     printf("    ");
     for (column = MAP_INDEX_MIN; column < map->width; ++column) {
@@ -364,21 +363,27 @@ void map_render(const Map *map, const Player *player, const Weather *weather,
     for (row = MAP_INDEX_MIN; row < map->height; ++row) {
         printf("%2d |", row + STEP_UNIT);
         for (column = MAP_INDEX_MIN; column < map->width; ++column) {
-            char tile = row == player->y && column == player->x
-                ? TILE_HERO
-                : map->cells[row][column];
+            const Entity *entity = entity_system_get_at(entities, column, row);
+            char tile = entity != NULL ? entity->symbol : map->cells[row][column];
+            if (row == player->y && column == player->x) {
+                tile = TILE_HERO;
+            }
             printf(" %c ", tile);
         }
         puts("|");
     }
     print_map_border(map->width);
-    puts("Легенда: @ фермер | # стена | . пол | T дерево-препятствие | R камень-препятствие | ~ лёд | U лестница вверх | D лестница вниз.");
+    puts("Легенда: @ фермер | # стена | . пол | T дерево | R камень | + лечение | M монстр | E энт | ~ лёд | U вверх | D вниз.");
+    printf("Последнее событие: %s\n",
+           last_event != NULL && last_event[0] != '\0'
+               ? last_event
+               : "нет");
     if (map_player_on_up_stair(map, player)) {
         puts("Вы на лестнице U: Q — вернуться домой.");
     } else if (map->cells[player->y][player->x] == TILE_DOWN_STAIR) {
-        puts("Вы на лестнице D: перейдите на неё, чтобы спуститься на следующий этаж.");
+        puts("Вы на лестнице D: перейдите на неё, чтобы спуститься.");
     }
     if (map->cells[player->y][player->x] == TILE_ICE) {
-        puts("Фермер стоит на льду; следующее движение также будет скользящим.");
+        puts("Фермер стоит на льду; следующее движение может продолжить скольжение.");
     }
 }
